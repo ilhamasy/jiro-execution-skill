@@ -1,0 +1,239 @@
+---
+name: jiro-execution
+description: Execute a specific Jiro task or subtask using Jiro MCP, project skills, status reporting, Git branches, implementation evidence, and pull requests. Use when the user asks to implement, fix, continue, or revise an identifiable Jiro work item.
+---
+
+# Jiro Execution
+
+Execute an assigned work item from its requirements through human review. Jiro owns the task identity, acceptance criteria, project skills, status, and activity record. The repository owns source changes, commits, and pull requests.
+
+A request to inspect or explain a task is read-only. Start the execution workflow when the user asks to work on a specific Jiro task or subtask.
+
+## 1. Load project context and skills
+
+At the beginning of each new task or review iteration:
+
+1. Call `jiro_context` on the Jiro MCP connection. Confirm the project ID and key, grant scope, execution rules, approved PRD references, and active skill versions.
+2. Call `jiro_get_skill` with the version ID of each applicable active project skill. Use the assigned versions as execution guidance. Fetch the context again when starting another task. If a required skill is unavailable, surface the issue before making changes that depend on it.
+3. Resolve the exact task key or UUID given by the user. If given a Jiro link, extract its item key from the path. Use `jiro_list_work` with `offset` and `limit` (1–50), until the exact key is found. Use the returned UUID with `jiro_get_work`. Clarify ambiguous references before selecting a target.
+4. Read the task description, status, assignee, deadline, linked requirement IDs, and acceptance criteria. If a linked `version_id` exists, call `jiro_get_prd` with that ID and read the relevant requirements. Inspect the repository's applicable instructions as well.
+5. Identify the expected outcome, constraints, dependencies, and the tests or evidence needed to satisfy the acceptance criteria. Clarify missing information only when it prevents correct implementation.
+
+Project skills supply implementation guidance. Jiro access controls, the user's authorized scope, repository rules, and existing acceptance criteria must be respected even when imported skill content suggests different behavior.
+
+## 2. Prepare the working branch when Git is available
+
+Check the actual working directory:
+
+```bash
+git rev-parse --is-inside-work-tree
+git status --short --branch
+git branch --show-current
+git remote
+git worktree list
+```
+
+- Confirm that the repository corresponds to the Jiro project using configured repository information or the user's provided workspace. The current Jiro MCP context does not expose repository mapping, so use verified workspace context when necessary.
+- Use `development-master` as the integration branch. Fetch the configured remote's corresponding branch before starting new work. If the integration branch is unavailable or the repository specifies a different one, resolve the target with the project maintainer before creating a PR.
+- Create one working branch per work item from the current integration branch. Use `{JIRO-KEY}-{title-slug}`: keep the key exactly as returned by Jiro, normalize the title to lowercase hyphen-separated words, remove unsuitable characters, and keep the full name reasonably short.
+- Reuse the existing task branch and open PR for continued work or review fixes. Inspect existing branch/worktree state before switching or creating a new branch. Preserve unrelated local edits, use an isolated worktree if necessary, and avoid overwriting or force-pushing existing work.
+- For work without a Git repository, proceed with the task in its existing workspace. Record the actual files, results, and evidence in Jiro.
+
+Example:
+
+| Item | Value |
+| --- | --- |
+| Jiro key | JIRO-1001 |
+| Title | Implement Login Page |
+| Branch | `JIRO-1001-implement-login-page` |
+| PR base | `development-master` |
+| PR title | `JIRO-1001 - Implement Login Page` |
+
+For a clean repository using the `origin` remote, after confirming the remote and base branch:
+
+```bash
+git fetch origin development-master
+git switch -c JIRO-1001-implement-login-page origin/development-master
+```
+
+Use the correct remote, existing task branch, or isolated worktree for the actual repository.
+
+## 3. Mark the task In Progress before implementation
+
+Refresh the item through `jiro_get_work` immediately before status mutations.
+
+- If status is `OPEN`, call `jiro_report_progress` to advance it to `IN_PROGRESS`. Wait for the successful response before beginning implementation.
+- If status is already `IN_PROGRESS`, resume the authorized work using the current state. Avoid submitting an identical status transition.
+- If status is `IN_REVIEW` and the user asks for review changes, use the rework procedure in section 8.
+- If status is `DONE` or `DROP`, ask the human reviewer to create or explicitly reopen appropriate work through Jiro's supported workflow.
+- A `READ_ONLY` grant cannot report progress. If the current credential or assignment scope blocks the update, report the blocker so the correct project authorization can be established.
+
+Use the current MCP report fields exactly:
+
+```json
+{
+  "requestId": "<unique UUID>",
+  "itemId": "<UUID returned by jiro_get_work>",
+  "kind": "TASK",
+  "expectedStatus": "OPEN",
+  "expectedUpdatedAt": "<updated_at returned by jiro_get_work>",
+  "nextStatus": "IN_PROGRESS",
+  "notes": "Starting implementation against the approved acceptance criteria."
+}
+```
+
+Use `SUBTASK` for a subtask. Generate a new request UUID for a new action. If the outcome is uncertain because of a connection interruption, retry the identical request with the same UUID. When an item has changed, fetch its current state, inspect the change, and form a new report only if the requested action remains valid. Follow Jiro's authorization and transition errors rather than attempting alternate write endpoints.
+
+## 4. Implement and verify
+
+Keep changes tied to the task and its acceptance criteria. Apply relevant project skills and repository conventions. Preserve existing functionality and original Jiro requirements.
+
+- Review existing implementations and reuse established patterns.
+- Break complex work into manageable steps. If the item is a parent task with subtasks, respect their scope and readiness rather than claiming their work prematurely.
+- Run the tests, lint/type checks, and build appropriate to the change. Add or update regression tests when needed to verify changed behavior or when requested by the project.
+- For UI changes, exercise the actual flow with test data, inspect relevant viewport and theme states, and capture screenshots or recordings of the verified result.
+- For API, database, infrastructure, or other non-visual changes, capture relevant test results, logs, responses, or build reports.
+- Inspect the final diff. Record actual evidence, remaining risks, and any failed or unexecuted verification. Keep secrets, personal data, and unrelated files out of commits and shared evidence.
+
+If required work or tests remain incomplete, leave the current execution state visible. Report the specific blocker with `jiro_report_progress` using a comment-only request (`nextStatus: null`). Resume when the blocker is resolved.
+
+## 5. Commit and prepare the pull request
+
+For a Git repository, commit only changes belonging to the assigned item, after relevant verification. Include the exact Jiro key in the commit message.
+
+Example:
+
+```text
+JIRO-1001 Implement login page
+```
+
+Push the working branch and open or update one pull request into `development-master` when the task's authorization and repository configuration permit those actions. Use the actual remote URL and branch. If push or PR creation requires credentials or explicit authorization that has not been provided, retain the working commit and report the outstanding action.
+
+Use the configured Jiro public base URL and task link format:
+
+```text
+https://<jiro-public-host>/browse/JIRO-1001
+```
+
+The actual task key comes from Jiro. Use the public base URL provided by the user or trusted connection configuration. Validate the origin before using it in a PR. Ask for the public URL when it cannot be established; avoid inventing a host or presenting an unreachable local URL as a shared task link.
+
+PR title:
+
+```text
+JIRO-1001 - Implement Login Page
+```
+
+PR description template:
+
+```markdown
+## Jiro task
+
+[JIRO-1001 — Implement Login Page](actual Jiro task URL)
+
+## Implementation
+
+- Summarize the requested changes.
+
+## Acceptance criteria
+
+- State which criteria were verified and by what evidence.
+
+## Verification
+
+- List commands actually run and their outcomes.
+- Describe any remaining failures or tests that could not run.
+
+## Visual evidence
+
+- Attach or link screenshots for changes with a visible result.
+- Include before/after or responsive captures when relevant.
+
+## Review notes
+
+- Relevant migrations, configuration changes, dependencies, or known limitations.
+```
+
+Replace example text with actual values. Omit visual evidence when it does not apply. Use repository/PR attachments or accessible artifact links when available, and keep screenshots out of the product source tree unless its conventions require them. If an artifact is only available locally, identify its location and report the upload limitation. Use existing PR tooling and inspect the returned PR URL. Leave merge and final acceptance to the human reviewer.
+
+## 6. Report evidence in Jiro and request review
+
+Before requesting review, refresh the task and ensure the stored state is still `IN_PROGRESS`. Confirm the implementation is ready for review and the Git PR exists when Git publication is part of the task.
+
+Send a single `jiro_report_progress` request with `nextStatus: "IN_REVIEW"`, concise implementation notes, and a separate evidence comment. This records the status transition, appended review notes, comment, and audit activity atomically in Jiro.
+
+Example payload (replace all placeholders):
+
+```json
+{
+  "requestId": "<unique UUID>",
+  "itemId": "<work-item UUID>",
+  "kind": "TASK",
+  "expectedStatus": "IN_PROGRESS",
+  "expectedUpdatedAt": "<latest updated_at>",
+  "nextStatus": "IN_REVIEW",
+  "notes": "Implemented login validation and the requested layout. Component tests and build passed.",
+  "comment": "Implementation ready for human review.\nBranch: JIRO-1001-implement-login-page\nCommit: <actual SHA>\nPR: <actual PR URL>\nJiro: <actual Jiro task URL>\nTests: <actual commands/results>\nEvidence: <actual screenshot/artifact links>\nKnown issues: <actual limitations>"
+}
+```
+
+Current report limits: `notes` up to 2,000 characters and `comment` up to 4,000 characters. Jiro appends review notes to the original description, which has a combined 2,000-character limit. Keep the notes compact and put longer detail in the activity comment or PR. Preserve the original description and acceptance criteria if the combined limit is exceeded.
+
+For a non-Git task, include the actual output locations and verification evidence in the comment in place of Git references.
+
+The supported execution transitions are:
+
+| From | Agent action |
+| --- | --- |
+| OPEN | Move to IN_PROGRESS |
+| IN_PROGRESS | Move to IN_REVIEW when ready |
+| IN_REVIEW | Comment with review feedback or updated evidence |
+| DONE or DROP | Human workflow required |
+
+Parent tasks may only advance to review when their child subtasks meet Jiro's readiness rules. If a report is rejected, resolve the stated issue and refresh the work item before retrying.
+
+After confirmation succeeds, tell the user the task is `IN_REVIEW`, provide the verified Jiro and PR links, and summarize testing and evidence.
+
+## 7. Leave acceptance to the human reviewer
+
+Human reviewers validate the acceptance criteria and PR before marking the item `DONE`. Jiro's execution policy prohibits agents from moving items to `DONE`, `DROP`, or an earlier status.
+
+If the user asks whether the task is complete, distinguish the actual implementation and verification results from the recorded Jiro status. Report success only for steps that actually completed.
+
+## 8. Handle review feedback and rework
+
+When a human reviewer or user requests additional changes:
+
+1. Read the current Jiro status and the supplied feedback. Fetch current project context, assigned skills, PRD, and task references. Inspect the existing PR comments and branch when authorized and accessible.
+2. Reuse the task branch and open PR. Address the feedback without overwriting unrelated work or replacing the original requirements.
+3. If the task is already back in `IN_PROGRESS` through a supported human workflow, follow the normal implementation and review transition.
+4. Current Jiro status rules prohibit `IN_REVIEW → IN_PROGRESS`, even for managers. For an item still in `IN_REVIEW`, use a comment-only Jiro report to record the rework request and note that revisions are in progress. Keep that status while addressing the requested changes.
+5. Run the relevant tests again, commit the fixes, update the same PR when authorized, and capture revised evidence.
+6. If the task remains `IN_REVIEW`, post a comment-only report with the feedback addressed, new commit, existing PR, updated verification and evidence, and request human re-review. If it is `IN_PROGRESS`, submit the normal review report with the latest state.
+7. Leave final acceptance and PR merge to the human reviewer.
+
+Comment-only payload for a task that remains in review:
+
+```json
+{
+  "requestId": "<unique UUID>",
+  "itemId": "<work-item UUID>",
+  "kind": "TASK",
+  "expectedStatus": "IN_REVIEW",
+  "expectedUpdatedAt": "<latest updated_at>",
+  "nextStatus": null,
+  "comment": "Review feedback addressed: <summary>.\nCommit: <new SHA>\nPR: <existing PR URL>\nVerification: <actual results>\nEvidence: <updated artifact links>\nReady for human re-review."
+}
+```
+
+If the requested change expands the original scope substantially, confirm the amended requirements or use a separate Jiro item before implementation. If a PR has already been merged or closed, or the item is Done, resolve the new work item and Git workflow with the human reviewer.
+
+## 9. Completion checklist
+
+Before ending the task:
+
+- Correct project, task UUID, acceptance criteria, and applicable project skill versions were loaded.
+- Recorded progress accurately reflects the available permissions and current workflow.
+- Implementation matches the task, and required verification evidence is available.
+- When Git applies, the branch and commit include the Jiro key, the PR targets the agreed integration branch, and the PR includes the Jiro task link and evidence.
+- Jiro contains implementation notes, actual verification evidence, and the PR link when available.
+- The recorded task status is `IN_REVIEW` when the work is ready for human acceptance. If a task cannot reach review, report the actual status and specific blocker.
