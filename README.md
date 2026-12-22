@@ -53,8 +53,9 @@ flowchart TD
     H --> I[Report evidence and mark In Review]
     I --> J{Human review}
     J -->|Accepted| K[Human marks Done]
-    J -->|Changes requested| L[Revise same task branch and PR]
-    L --> G
+    J -->|Changes requested| L[Return to In Progress with revision notes]
+    L --> M[Revise same task branch and PR]
+    M --> G
 ```
 
 ## Git conventions
@@ -70,7 +71,7 @@ flowchart TD
 
 Each PR links to its Jiro task and includes actual verification results, screenshots where appropriate, and review notes. Jiro records the implementation, commit, PR link, and evidence in its activity history.
 
-Current Jiro supports forward AI transitions from Open to In Progress and then In Review. During review feedback, rework stays in In Review and updated evidence is recorded in comments. Returning an item from In Review to In Progress requires a future supported Jiro rework transition. The skill handles this current limitation without losing the review history.
+Jiro supports Open → In Progress → In Review and Request Changes (In Review → In Progress) with mandatory revision notes for authorized human users and agents. For requested changes, keep the same task branch and PR, record reviewer feedback in Jiro, revise and retest, and submit updated evidence for re-review. The Request Changes operation requires Jiro migration 0041 or later. Done and Drop remain human-controlled.
 
 ## Repository structure
 

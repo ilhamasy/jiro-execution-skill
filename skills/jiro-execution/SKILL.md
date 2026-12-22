@@ -186,7 +186,7 @@ The supported execution transitions are:
 | --- | --- |
 | OPEN | Move to IN_PROGRESS |
 | IN_PROGRESS | Move to IN_REVIEW when ready |
-| IN_REVIEW | Comment with review feedback or updated evidence |
+| IN_REVIEW | Request Changes to IN_PROGRESS with mandatory revision notes |
 | DONE or DROP | Human workflow required |
 
 Parent tasks may only advance to review when their child subtasks meet Jiro's readiness rules. If a report is rejected, resolve the stated issue and refresh the work item before retrying.
@@ -195,7 +195,7 @@ After confirmation succeeds, tell the user the task is `IN_REVIEW`, provide the 
 
 ## 7. Leave acceptance to the human reviewer
 
-Human reviewers validate the acceptance criteria and PR before marking the item `DONE`. Jiro's execution policy prohibits agents from moving items to `DONE`, `DROP`, or an earlier status.
+Human reviewers validate the acceptance criteria and PR before marking the item `DONE`. Jiro's execution policy prohibits agents from moving items to `DONE` or `DROP`. The only permitted backward transition is Request Changes from `IN_REVIEW` to `IN_PROGRESS` with revision notes.
 
 If the user asks whether the task is complete, distinguish the actual implementation and verification results from the recorded Jiro status. Report success only for steps that actually completed.
 
@@ -204,14 +204,13 @@ If the user asks whether the task is complete, distinguish the actual implementa
 When a human reviewer or user requests additional changes:
 
 1. Read the current Jiro status and the supplied feedback. Fetch current project context, assigned skills, PRD, and task references. Inspect the existing PR comments and branch when authorized and accessible.
-2. Reuse the task branch and open PR. Address the feedback without overwriting unrelated work or replacing the original requirements.
-3. If the task is already back in `IN_PROGRESS` through a supported human workflow, follow the normal implementation and review transition.
-4. Current Jiro status rules prohibit `IN_REVIEW → IN_PROGRESS`, even for managers. For an item still in `IN_REVIEW`, use a comment-only Jiro report to record the rework request and note that revisions are in progress. Keep that status while addressing the requested changes.
+2. If the task is `IN_REVIEW`, call `jiro_report_progress` with `nextStatus: "IN_PROGRESS"` and explicit revision notes describing the requested changes. Request Changes is the only allowed backward status transition, and the same permission and notes requirements apply to human users and AI agents.
+3. If a reviewer has already moved the item to `IN_PROGRESS`, read the feedback and continue from that state without repeating the transition. If older Jiro installations reject Request Changes, communicate the version limitation and record feedback as a comment when appropriate.
+4. Reuse the task branch and existing open PR. Address the feedback without overwriting unrelated work or replacing the original requirements.
 5. Run the relevant tests again, commit the fixes, update the same PR when authorized, and capture revised evidence.
-6. If the task remains `IN_REVIEW`, post a comment-only report with the feedback addressed, new commit, existing PR, updated verification and evidence, and request human re-review. If it is `IN_PROGRESS`, submit the normal review report with the latest state.
-7. Leave final acceptance and PR merge to the human reviewer.
+6. Refresh the item and use the standard `IN_PROGRESS → IN_REVIEW` report with the feedback addressed, new commit, updated PR, verification and evidence. Leave the final acceptance and PR merge to the human reviewer.
 
-Comment-only payload for a task that remains in review:
+Request Changes payload (replace all placeholders):
 
 ```json
 {
@@ -220,10 +219,12 @@ Comment-only payload for a task that remains in review:
   "kind": "TASK",
   "expectedStatus": "IN_REVIEW",
   "expectedUpdatedAt": "<latest updated_at>",
-  "nextStatus": null,
-  "comment": "Review feedback addressed: <summary>.\nCommit: <new SHA>\nPR: <existing PR URL>\nVerification: <actual results>\nEvidence: <updated artifact links>\nReady for human re-review."
+  "nextStatus": "IN_PROGRESS",
+  "notes": "Reviewer requests revised form validation and an additional responsive test case."
 }
 ```
+
+The user or reviewer must provide actual revision feedback. Jiro records the backward transition, revision notes, comment and audit activity atomically. The agent should retry an uncertain response with the identical request ID and payload and refresh state if a report is stale.
 
 If the requested change expands the original scope substantially, confirm the amended requirements or use a separate Jiro item before implementation. If a PR has already been merged or closed, or the item is Done, resolve the new work item and Git workflow with the human reviewer.
 
