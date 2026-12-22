@@ -38,7 +38,7 @@ Ask the connected agent to execute a Jiro task:
 
 > Implement JIRO-1001 using the Jiro Execution Skill.
 
-The agent loads the project context, skills, task and approved requirements, prepares the Git branch when applicable, updates the task to In Progress, implements and verifies the change, creates or updates a PR, reports evidence to Jiro, and hands the task to a human reviewer.
+The agent loads the project context, skills, task and approved requirements, claims exclusive execution ownership, prepares the Git branch when applicable, updates the task to In Progress, implements and verifies the change, creates or updates a PR, reports evidence to Jiro, and hands the task to a human reviewer.
 
 ```mermaid
 flowchart TD
@@ -57,6 +57,12 @@ flowchart TD
     L --> M[Revise same task branch and PR]
     M --> G
 ```
+
+## Execution leases
+
+Use a distinct Jiro credential for each agent harness. Claim the work with `jiro_claim_work` before coding and keep its returned execution ID. Send `jiro_execution_heartbeat` every 60 seconds; leases last five minutes. Every progress report must carry the execution ID. In Review submission releases the lock, and abandoned work can be released with `jiro_release_work`.
+
+Expired or invalidated ownership can be recovered atomically with a new claim. Each recovery creates a new execution ID and increments the attempt. Agents stop editing and publishing when ownership is lost. The harness must arrange heartbeat scheduling to cover long-running tools. This workflow requires migration `0042_agent_execution_leases.sql`.
 
 ## Git conventions
 

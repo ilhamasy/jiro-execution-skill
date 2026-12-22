@@ -21,6 +21,22 @@ At the beginning of each new task or review iteration:
 
 Project skills supply implementation guidance. Jiro access controls, the user's authorized scope, repository rules, and existing acceptance criteria must be respected even when imported skill content suggests different behavior.
 
+## Execution ownership
+
+After resolving the exact work item and before creating a task branch or changing files, call `jiro_claim_work` with `requestId` (a fresh UUID for this attempt), `itemId`, and `kind`. Each harness must use its own project credential. Jiro derives `executorId` from that credential and returns `executionId`, `attempt`, `lockStatus`, and `expiresAt`.
+
+- Wait for a successful claim with `lockStatus: "ACTIVE"` before implementation. A 409 means the task is already owned or the execution has expired. Check `jiro_get_work` for current execution metadata and coordinate or choose other assigned work.
+- Persist the execution ID and claim request ID across reconnects. Retry an uncertain claim with the identical request ID and item. Reusing an old claim ID never starts a fresh attempt.
+- Call `jiro_execution_heartbeat` with `executionId` every 60 seconds during implementation, verification and PR preparation. The server renews the lease for 300 seconds, capped by credential expiry. The harness must arrange scheduling or interleave calls so long commands do not silently outlive the lease.
+- If a heartbeat fails, verify ownership before further edits or publication. If ownership is lost, stop editing and publishing, preserve local work, and explain the interruption. Expired executions cannot be revived by heartbeat.
+- After a crash or expired credential, a new claim with a new request UUID can atomically recover available work and receives a new execution ID and incremented attempt. Refresh the work item and inspect partial changes before resuming. Coordinate existing branches and worktrees.
+- Include `executionId` in every `jiro_report_progress` request, including comment-only reports. Reports using an old or different execution ID are rejected. A successful report replay uses its original request UUID, payload and execution ID.
+- Submission to In Review automatically releases the lease. Human status changes back from review or assignment changes also end previous ownership. When abandoning work earlier, call `jiro_release_work` with `executionId`. Repeated release of an old execution cannot release a newer one.
+- For requested revisions, acquire a lease while the task is In Review, submit Request Changes with revision notes, then claim again with a new request ID before implementing. Request Changes ends the prior execution. Refresh status and timestamp for the next report.
+- For comments posted after review submission, acquire a fresh lease, post the comment, and release it when done.
+
+A lease coordinates ownership of one exact task or subtask. Parent and child items have separate identities. Use separate branches or worktrees when independently assigned work touches the same repository.
+
 ## 2. Prepare the working branch when Git is available
 
 Check the actual working directory:
@@ -72,6 +88,7 @@ Use the current MCP report fields exactly:
 
 ```json
 {
+  "executionId": "<current claimed execution UUID>",
   "requestId": "<unique UUID>",
   "itemId": "<UUID returned by jiro_get_work>",
   "kind": "TASK",
@@ -165,6 +182,7 @@ Example payload (replace all placeholders):
 
 ```json
 {
+  "executionId": "<current claimed execution UUID>",
   "requestId": "<unique UUID>",
   "itemId": "<work-item UUID>",
   "kind": "TASK",
@@ -214,6 +232,7 @@ Request Changes payload (replace all placeholders):
 
 ```json
 {
+  "executionId": "<current claimed execution UUID>",
   "requestId": "<unique UUID>",
   "itemId": "<work-item UUID>",
   "kind": "TASK",
@@ -233,6 +252,7 @@ If the requested change expands the original scope substantially, confirm the am
 Before ending the task:
 
 - Correct project, task UUID, acceptance criteria, and applicable project skill versions were loaded.
+- Exclusive execution was claimed before coding, heartbeats maintained ownership, and every progress report included the current execution ID.
 - Recorded progress accurately reflects the available permissions and current workflow.
 - Implementation matches the task, and required verification evidence is available.
 - When Git applies, the branch and commit include the Jiro key, the PR targets the agreed integration branch, and the PR includes the Jiro task link and evidence.
