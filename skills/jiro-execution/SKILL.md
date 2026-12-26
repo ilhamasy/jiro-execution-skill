@@ -1,6 +1,6 @@
 ---
 name: jiro-execution
-description: Execute a specific Jiro task or subtask using Jiro MCP, project skills, status reporting, Git branches, implementation evidence, and pull requests. Use when the user asks to implement, fix, continue, or revise an identifiable Jiro work item.
+description: Execute a specific Jiro task or subtask using Jiro MCP, project skills, status reporting, Git branches, implementation evidence, and pull requests. Use when the user asks to implement, fix, continue, create, or revise an identifiable Jiro work item.
 ---
 
 # Jiro Execution
@@ -20,6 +20,18 @@ At the beginning of each new task or review iteration:
 5. Identify the expected outcome, constraints, dependencies, and the tests or evidence needed to satisfy the acceptance criteria. Clarify missing information only when it prevents correct implementation.
 
 Project skills supply implementation guidance. Jiro access controls, the user's authorized scope, repository rules, and existing acceptance criteria must be respected even when imported skill content suggests different behavior.
+
+## Decide: existing task change or new work
+
+Before calling `jiro_create_work`, check your current task context and call `jiro_list_work` to see whether the user's request belongs to existing work.
+
+- **Same context / existing task change:** Do not create a new task or subtask and do not ask for task-creation confirmation. Add a comment with the requested change to the related task using `jiro_report_progress` (`nextStatus: null`, `comment`, a fresh `requestId`, and your active `executionId`). If you do not hold a lease for that task yet, claim it first, post the comment-only report, and release the lease if you are not continuing execution. If the related task is `IN_REVIEW`, use the Request Changes rework path in section 8. Preserve its original description and acceptance criteria.
+- **Genuinely new task or subtask:** Explain the full description and all proposed details (kind, title, parent task if any, assignee, deadline and priority) to the user. Ask whether they want it executed immediately, and wait for explicit confirmation. Set `confirmedByHuman: true` on `jiro_create_work` only after that confirmation.
+  - If the user confirms **create and execute**, call `jiro_create_work`, then immediately call `jiro_claim_work` with the returned `itemId`, `kind`, and a fresh `requestId`, then call `jiro_report_progress` with `nextStatus: "IN_PROGRESS"` before coding. Continue with the normal execution workflow below.
+  - If the user chooses **create only**, call `jiro_create_work` and stop. Do not call `jiro_claim_work` or `jiro_report_progress`.
+  - If any proposed detail changes, ask for confirmation again. Use the same `requestId` on create only for an identical retry; a different payload with the same `requestId` is a conflict.
+
+`jiro_create_work` creates work in `OPEN`, records history/audit, and requires the project migration `0048_agent_create_work.sql`. Creating a task does not start execution by itself: the claim is a separate ownership lease.
 
 ## Execution ownership
 

@@ -28,7 +28,7 @@ Configure the MCP connection using Streamable HTTP:
 | --- | --- |
 | Endpoint | `https://<your-jiro-host>/api/agent/mcp` |
 | Authentication | `Authorization: Bearer <JIRO_AGENT_TOKEN>` |
-| Permission | Report assigned work or Report any project work, as appropriate |
+| Permission | Create and report assigned work or Create and report any project work, as appropriate |
 
 Use the actual Jiro host and a secure token store. The repository contains no credentials. You can optionally assign project-specific skills in Jiro Web, such as Anti AI Slop, Design System, or Coding Standards. The execution skill fetches their currently pinned versions for each task.
 
@@ -57,6 +57,17 @@ flowchart TD
     L --> M[Revise same task branch and PR]
     M --> G
 ```
+
+## Creating work vs changing existing work
+
+Before creating a Jiro task or subtask, check your current task context and call `jiro_list_work` to see whether the request belongs to existing work.
+
+- **Change or follow-up in the current/existing task context:** do not create a new task and do not ask for task-creation confirmation. Record the requested change as a comment on the related task using `jiro_report_progress` with `nextStatus: null` and a `comment` (include your active `executionId`; if the task is not claimed, claim it first and release the lease if you are only commenting). If the task is `IN_REVIEW`, use the Request Changes rework path in `skills/jiro-execution/SKILL.md`.
+- **Genuinely new task or subtask:** explain its full description and all proposed details (kind, title, parent task if any, assignee, deadline and priority) to the user, ask whether they want it executed immediately, and wait for their explicit confirmation. After confirmation set `confirmedByHuman: true` on `jiro_create_work` (requires Jiro migration `0048_agent_create_work.sql`):
+  - **Create and execute:** `jiro_create_work` → immediately `jiro_claim_work` using the returned `itemId`/`kind` and a fresh `requestId` → `jiro_report_progress` with `nextStatus: "IN_PROGRESS"` → start work.
+  - **Create only:** call `jiro_create_work` and stop. Do not call `jiro_claim_work` or `jiro_report_progress`.
+
+Creating work starts it in `OPEN`; it does not execute automatically. Use a unique `requestId` on create and reuse it only for an identical retry. Creating a task via `jiro_create_work` is separate from claiming and moving an existing task through its lease workflow.
 
 ## Execution leases
 
