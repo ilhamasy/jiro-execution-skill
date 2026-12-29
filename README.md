@@ -119,6 +119,10 @@ flowchart TD
     K --> F
 ```
 
+## Image evidence
+
+For work with a visible result, the agent captures and uploads screenshots to the exact task or subtask before submitting In Review. Follow the [visual evidence workflow](skills/jiro-execution/SKILL.md#upload-visual-evidence-to-the-exact-work-item): discover the upload endpoint with `jiro_prepare_image_upload`, send binary files through the credential-scoped multipart HTTP endpoint, then verify them with `jiro_list_attachments`. Images attached to a comment also appear in Attachments. The server's attachment migration must be installed; older agents and `jiro_get_skill` remain compatible.
+
 ## Existing agents and project skills
 
 Importing this execution skill is separate from connecting an agent credential. Existing credentials and MCP tools continue working. `jiro_get_skill` remains the tool for reading immutable project-pinned skill versions and their supporting files; this repository does not replace that tool or silently update pinned versions.

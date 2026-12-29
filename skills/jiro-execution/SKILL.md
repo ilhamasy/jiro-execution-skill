@@ -139,6 +139,22 @@ Keep changes tied to the task and its acceptance criteria. Apply relevant projec
 
 If required work or tests remain incomplete, leave the current execution state visible. Report the specific blocker with `jiro_report_progress` using a comment-only request (`nextStatus: null`). Resume when the blocker is resolved.
 
+## Upload visual evidence to the exact work item
+
+When a task or review iteration has a visible result, capture screenshots where the harness can do so, inspect them, and upload the relevant images to that exact Jiro task or subtask. A file path on the agent's computer is not uploaded evidence. Upload while the current execution lease is active, before reporting `IN_REVIEW`, which releases the lease.
+
+1. Call `jiro_prepare_image_upload` with the selected `projectId`, exact `itemId`, `kind` (`TASK` or `SUBTASK`), and current `executionId`.
+2. Use the returned `uploadPath` on the trusted Jiro MCP origin. POST `multipart/form-data` with one or more binary `files` fields and the same Jiro bearer credential in the `Authorization` header. The binary transfer uses the dedicated HTTP endpoint rather than embedding image bytes in MCP JSON. Never include the credential in URLs, task comments, screenshots, or logs.
+3. Supported formats are JPG, PNG, and WebP, up to 5 MB per image and 10 files per request. Use still images up to 40 megapixels; resize larger captures before uploading. The server validates the full image and strips metadata. Continue heartbeats during capture and upload.
+4. To post the evidence with a comment, add multipart fields `comment=1` and `body=<implementation/evidence notes>`. The uploaded files appear in both that comment and the work item's Attachments section without duplicate storage. Optional `parentCommentId` attaches to a reply in the same work item.
+5. Call `jiro_list_attachments` with `projectId`, `itemId`, and `kind` to verify the actual attachment IDs. Cite the Jiro task link and those IDs in the review handoff, alongside the PR and actual verification results. Never fabricate an upload, use a subtask's parent as a substitute, or upload unrelated/sensitive material.
+
+The upload/read/delete HTTP endpoint is `/api/agent/attachments/images` with query parameters `projectId`, `entityType`, `entityId`, and (for writes) `executionId`. Reads require the bearer credential too; list metadata with GET, or add `id=<attachment UUID>` to read image bytes and `download=1` to download. Do not expose storage signed URLs.
+
+Only the original uploader identity can delete images. For an agent this means the same credential and a current execution lease. Deleting an image belonging to a comment deletes that comment's text and all of its images; Jiro retains an audit record. Other users' replies remain intact. Prefer preserving submitted review evidence unless the user explicitly asks for deletion.
+
+If capture tools, upload permissions, storage setup, or connectivity prevent evidence submission, report the specific blocker and actual verification state. Preserve the local capture and retry under valid ownership; do not claim that evidence has been uploaded. On older Jiro servers without these attachment tools, explain the server limitation and provide the available evidence without inventing support.
+
 ## 5. Commit and prepare the pull request
 
 For a Git repository, commit only changes belonging to the assigned item, after relevant verification. Include the exact Jiro key in the commit message.
