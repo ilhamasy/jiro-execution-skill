@@ -1,6 +1,6 @@
 # Jiro Execution Skill
 
-The official installation and execution guide for agents working on Jiro tasks. This repository is the single source of truth for agent setup, MCP configuration, workflow, Git conventions, and human review handoff. Jiro Web links here instead of maintaining a second copy of these instructions.
+The official installation and execution guide for agents working on Jiro tasks. This repository is the single source of truth for agent setup, MCP configuration, workflow, Git conventions, and human review handoff. Jiro Web keeps a connection quickstart and a short execution prompt linking here; the full execution instructions are maintained in this repository.
 
 ## 1. Install the skill
 
@@ -127,4 +127,4 @@ The agent must call `jiro_context` and read applicable assigned versions with `j
 
 ## Maintaining the guide
 
-Change installation and connection instructions here and execution rules in [SKILL.md](skills/jiro-execution/SKILL.md). Keep Jiro Web's card limited to a short description and this repository link. Keep examples aligned with the supported server tools; never remove backend enforcement as part of a documentation change.
+Change installation and connection instructions here and execution rules in [SKILL.md](skills/jiro-execution/SKILL.md). Keep Jiro Web's execution prompt limited to a short instruction ending at this repository link. The separate collapsible connection quickstart remains available in Jiro Web. Keep examples aligned with the supported server tools; never remove backend enforcement as part of a documentation change.
