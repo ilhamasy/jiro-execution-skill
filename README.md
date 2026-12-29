@@ -18,7 +18,7 @@ For clients with local skill discovery:
 git clone https://github.com/ilhamasy/jiro-execution-skill.git
 ```
 
-Copy or link `skills/jiro-execution` into the client's configured skill directory. Update the imported checkout when you want newer guidance; installed copies and project-pinned versions do not automatically track `main`.
+Copy or link `skills/jiro-execution` into the client's configured skill directory. Update the imported checkout when you want newer guidance; the execution guide itself must be updated explicitly. Assigned project skills use the URL-sync workflow below. Keep the bundled `scripts` folder when installing this skill.
 
 ## 2. Create an agent credential
 
@@ -106,9 +106,10 @@ Follow the full [execution skill](skills/jiro-execution/SKILL.md), including exi
 
 ```mermaid
 flowchart TD
-    A[Choose authorized project] --> B[Read context, pinned skills and exact work item]
+    A[Choose authorized project] --> B[Read context, skill URLs and exact work item]
     B --> C[Claim execution ownership]
-    C --> D[Prepare or resume task branch]
+    C --> S[Sync project skill snapshot]
+    S --> D[Prepare or resume task branch]
     D --> E[Mark In Progress]
     E --> F[Implement and verify with heartbeats]
     F --> G[Commit and prepare PR]
@@ -125,9 +126,17 @@ For work with a visible result, the agent captures and uploads screenshots to th
 
 ## Existing agents and project skills
 
-Importing this execution skill is separate from connecting an agent credential. Existing credentials and MCP tools continue working. `jiro_get_skill` remains the tool for reading immutable project-pinned skill versions and their supporting files; this repository does not replace that tool or silently update pinned versions.
+Importing this execution skill is separate from connecting an agent credential. Existing credentials and MCP tools continue working. `jiro_get_skill` remains available. Current Jiro stores only GitHub URL references and assignments. At each task/revision start, call `jiro_context`, verify every skill with `jiro_get_skill(format: "reference")`, then run the bundled [sync helper](skills/jiro-execution/scripts/sync_skills.py) after claiming execution ownership. It fetches latest sources, updates current managed copies, removes unassigned copies, and creates a stable per-execution snapshot. See the [full sync contract and command](skills/jiro-execution/SKILL.md#sync-project-skills-locally).
 
-The agent must call `jiro_context` and read applicable assigned versions with `jiro_get_skill` for each task and review iteration. Server permissions, leases, workflow validation, and human-only Done/Drop remain enforced by Jiro. Updating guidance never expands a credential's access.
+A repository import alone does not install a background hook. The harness must follow this task-start/revision-start step or implement equivalent behavior. The helper runs on Python 3.9+ with macOS/Linux/WSL, requires public GitHub access, and never executes downloaded scripts. Installed project files stay under `.jiro/skills/`; manually installed skills are untouched. Server migration `0058_url_based_skills.sql` is required for URL mode. Older clients can still omit `format` for a transient content read; old version IDs are compatibility aliases to the current source, not historical content.
+
+Run sync regression tests with:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The agent must call `jiro_context` and verify assigned skill URLs with `jiro_get_skill(format: "reference")` and sync their current sources for each task and review iteration. Server permissions, leases, workflow validation, and human-only Done/Drop remain enforced by Jiro. Updating guidance never expands a credential's access.
 
 ## Maintaining the guide
 
