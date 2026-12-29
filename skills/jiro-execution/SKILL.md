@@ -9,12 +9,24 @@ Execute an assigned work item from its requirements through human review. Jiro o
 
 A request to inspect or explain a task is read-only. Start the execution workflow when the user asks to work on a specific Jiro task or subtask.
 
+## Installation and connection
+
+Use the [repository installation and MCP guide](https://github.com/ilhamasy/jiro-execution-skill#3-connect-jiro-mcp). This skill and that guide are the authoritative agent documentation linked by Jiro Web. A skill import supplies instructions; the harness must still connect to Jiro MCP using its own credential.
+
+## Project context for every operation
+
+On current Jiro servers, call `jiro_list_projects` first. Choose the exact authorized project matching the user's request or verified workspace. If several projects could match, resolve the ambiguity before writing. Include its `projectId` on every subsequent MCP call: context, work/PRD/skill reads, work creation, claim, heartbeat, release and report. Listing projects does not select a global context.
+
+For multi-project credentials, missing context is an error. Scope is the credential's explicit project set intersected with the authorizing user's current permission. A newly created project is never added automatically. Never infer authorization from a task name or an imported skill. When switching tasks or projects, refresh context and keep each execution ID paired with its own project ID.
+
+For older servers without `jiro_list_projects`, preserve the existing single-project `jiro_context` flow. Existing singleton credentials can omit `projectId`; use an explicit project ID wherever the server supports it. Keep using `jiro_get_skill` for assigned immutable project skills, separately from this execution guide.
+
 ## 1. Load project context and skills
 
 At the beginning of each new task or review iteration:
 
 1. Call `jiro_context` on the Jiro MCP connection. Confirm the project ID and key, grant scope, execution rules, approved PRD references, and active skill versions.
-2. Call `jiro_get_skill` with the version ID of each applicable active project skill. Use the assigned versions as execution guidance. Fetch the context again when starting another task. If a required skill is unavailable, surface the issue before making changes that depend on it.
+2. Call `jiro_get_skill` with the version ID of each applicable active project skill. The entrypoint response includes supporting files when present; use its `path` argument to read the files needed for the task. Use the assigned versions as execution guidance. Fetch the context again when starting another task. If a required skill is unavailable, surface the issue before making changes that depend on it.
 3. Resolve the exact task key or UUID given by the user. If given a Jiro link, extract its item key from the path. Use `jiro_list_work` with `offset` and `limit` (1–50), until the exact key is found. Use the returned UUID with `jiro_get_work`. Clarify ambiguous references before selecting a target.
 4. Read the task description, status, assignee, deadline, linked requirement IDs, and acceptance criteria. If a linked `version_id` exists, call `jiro_get_prd` with that ID and read the relevant requirements. Inspect the repository's applicable instructions as well.
 5. Identify the expected outcome, constraints, dependencies, and the tests or evidence needed to satisfy the acceptance criteria. Clarify missing information only when it prevents correct implementation.
@@ -35,7 +47,7 @@ Before calling `jiro_create_work`, check your current task context and call `jir
 
 ## Execution ownership
 
-After resolving the exact work item and before creating a task branch or changing files, call `jiro_claim_work` with `requestId` (a fresh UUID for this attempt), `itemId`, and `kind`. Each harness must use its own project credential. Jiro derives `executorId` from that credential and returns `executionId`, `attempt`, `lockStatus`, and `expiresAt`.
+After resolving the exact work item and before creating a task branch or changing files, call `jiro_claim_work` with `requestId` (a fresh UUID for this attempt), `itemId`, and `kind`. Each harness must use its own credential, scoped to one or more explicitly selected projects. Jiro derives `executorId` from that credential and returns `executionId`, `attempt`, `lockStatus`, and `expiresAt`.
 
 - Wait for a successful claim with `lockStatus: "ACTIVE"` before implementation. A 409 means the task is already owned or the execution has expired. Check `jiro_get_work` for current execution metadata and coordinate or choose other assigned work.
 - Persist the execution ID and claim request ID across reconnects. Retry an uncertain claim with the identical request ID and item. Reusing an old claim ID never starts a fresh attempt.
@@ -100,6 +112,7 @@ Use the current MCP report fields exactly:
 
 ```json
 {
+  "projectId": "<authorized project UUID>",
   "executionId": "<current claimed execution UUID>",
   "requestId": "<unique UUID>",
   "itemId": "<UUID returned by jiro_get_work>",
@@ -194,6 +207,7 @@ Example payload (replace all placeholders):
 
 ```json
 {
+  "projectId": "<authorized project UUID>",
   "executionId": "<current claimed execution UUID>",
   "requestId": "<unique UUID>",
   "itemId": "<work-item UUID>",
@@ -234,7 +248,7 @@ If the user asks whether the task is complete, distinguish the actual implementa
 When a human reviewer or user requests additional changes:
 
 1. Read the current Jiro status and the supplied feedback. Fetch current project context, assigned skills, PRD, and task references. Inspect the existing PR comments and branch when authorized and accessible.
-2. If the task is `IN_REVIEW`, call `jiro_report_progress` with `nextStatus: "IN_PROGRESS"` and explicit revision notes describing the requested changes. Request Changes is the only allowed backward status transition, and the same permission and notes requirements apply to human users and AI agents.
+2. If the task is `IN_REVIEW`, first acquire an execution lease with `jiro_claim_work`. Use that execution ID to call `jiro_report_progress` with `nextStatus: "IN_PROGRESS"` and explicit revision notes describing the requested changes. After a successful Request Changes report, the old lease is closed: claim again with a fresh request UUID before implementation and use the newly returned execution ID for heartbeats and further reports. Request Changes is the only allowed backward status transition, and the same permission and notes requirements apply to human users and AI agents.
 3. If a reviewer has already moved the item to `IN_PROGRESS`, read the feedback and continue from that state without repeating the transition. If older Jiro installations reject Request Changes, communicate the version limitation and record feedback as a comment when appropriate.
 4. Reuse the task branch and existing open PR. Address the feedback without overwriting unrelated work or replacing the original requirements.
 5. Run the relevant tests again, commit the fixes, update the same PR when authorized, and capture revised evidence.
@@ -244,6 +258,7 @@ Request Changes payload (replace all placeholders):
 
 ```json
 {
+  "projectId": "<authorized project UUID>",
   "executionId": "<current claimed execution UUID>",
   "requestId": "<unique UUID>",
   "itemId": "<work-item UUID>",
@@ -263,6 +278,7 @@ If the requested change expands the original scope substantially, confirm the am
 
 Before ending the task:
 
+- The chosen project is authorized, and every supported operation carries its explicit `projectId`.
 - Correct project, task UUID, acceptance criteria, and applicable project skill versions were loaded.
 - Exclusive execution was claimed before coding, heartbeats maintained ownership, and every progress report included the current execution ID.
 - Recorded progress accurately reflects the available permissions and current workflow.

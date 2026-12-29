@@ -1,101 +1,130 @@
 # Jiro Execution Skill
 
-A reusable execution skill for AI coding agents working on Jiro-managed tasks. It provides the task lifecycle, context and skill loading, Git branch conventions, pull request evidence, and the human review handoff.
+The official installation and execution guide for agents working on Jiro tasks. This repository is the single source of truth for agent setup, MCP configuration, workflow, Git conventions, and human review handoff. Jiro Web links here instead of maintaining a second copy of these instructions.
 
-## Install
+## 1. Install the skill
 
-Use the repository URL in an agent harness that supports importing Git repositories as skills:
+Paste this URL into an agent harness that supports GitHub skill imports:
 
 ```text
-https://github.com/ilhamasy/jiro-execution-skill.git
+https://github.com/ilhamasy/jiro-execution-skill
 ```
 
-The skill entrypoint is [skills/jiro-execution/SKILL.md](skills/jiro-execution/SKILL.md). If your harness imports a single Markdown file or folder, select that entrypoint or folder instead. Import support and automatic skill selection depend on the agent client.
+The entrypoint is [skills/jiro-execution/SKILL.md](skills/jiro-execution/SKILL.md). If your harness imports a Markdown file or folder, use that entrypoint or its `skills/jiro-execution` folder. Import and automatic skill activation depend on the client; a repository link alone does not connect MCP or start a task.
 
-For a harness with local skill discovery, clone the repository and copy or link the `skills/jiro-execution` directory into its configured skill directory.
+For clients with local skill discovery:
 
 ```bash
 git clone https://github.com/ilhamasy/jiro-execution-skill.git
 ```
 
-## Connect Jiro MCP
+Copy or link `skills/jiro-execution` into the client's configured skill directory. Update the imported checkout when you want newer guidance; installed copies and project-pinned versions do not automatically track `main`.
 
-From the intended project in Jiro Web, open **Jiro AI → Agent Harness**, create an agent credential with the required reporting permission, and copy the displayed token into the agent client's secret configuration.
+## 2. Create an agent credential
 
-Configure the MCP connection using Streamable HTTP:
+Open **Jiro Agent AI → Agent Harness** in Jiro Web. Select one or more authorized projects, choose the permission and expiry, and generate a credential. Copy the token once into your agent client's secret configuration.
 
-| Setting | Value |
+- Use a distinct credential for each agent harness so Jiro can identify the executor.
+- Use **Read only** for inspection; choose **Create and report assigned work** or **Create and report any project work** for execution, as appropriate.
+- **Select All** captures only the projects currently selected. Future projects are not granted automatically.
+- Never commit tokens, put them in skill files, or include them in screenshots and PR evidence.
+
+## 3. Connect Jiro MCP
+
+| Setting | Hosted Jiro value |
 | --- | --- |
-| Endpoint | `https://<your-jiro-host>/api/agent/mcp` |
-| Authentication | `Authorization: Bearer <JIRO_AGENT_TOKEN>` |
-| Permission | Create and report assigned work or Create and report any project work, as appropriate |
+| Transport | Streamable HTTP |
+| MCP endpoint | `https://jiro.ilhamasy.site/api/agent/mcp` |
+| Authentication header | `Authorization: Bearer <JIRO_AGENT_TOKEN>` |
+| REST alternative | `https://jiro.ilhamasy.site/api/agent/v1` |
 
-Use the actual Jiro host and a secure token store. The repository contains no credentials. You can optionally assign project-specific skills in Jiro Web, such as Anti AI Slop, Design System, or Coding Standards. The execution skill fetches their currently pinned versions for each task.
+For self-hosted Jiro, replace the origin with the trusted public URL of your installation. These are agent endpoints; the skill repository does not host the MCP server.
 
-## Use
+Example configuration for a client that uses `mcpServers` (adapt field names to your harness):
 
-Ask the connected agent to execute a Jiro task:
+```json
+{
+  "mcpServers": {
+    "jiro": {
+      "url": "https://jiro.ilhamasy.site/api/agent/mcp",
+      "headers": {
+        "Authorization": "Bearer <JIRO_AGENT_TOKEN>"
+      }
+    }
+  }
+}
+```
 
-> Implement JIRO-1001 using the Jiro Execution Skill.
+Replace the placeholder through your client's secure credential mechanism. Environment interpolation varies by client; do not assume the literal placeholder will work.
 
-The agent loads the project context, skills, task and approved requirements, claims exclusive execution ownership, prepares the Git branch when applicable, updates the task to In Progress, implements and verifies the change, creates or updates a PR, reports evidence to Jiro, and hands the task to a human reviewer.
+For a Claude Code client with HTTP MCP support, the equivalent connection is:
+
+```bash
+claude mcp add --transport http jiro https://jiro.ilhamasy.site/api/agent/mcp --header "Authorization: Bearer <JIRO_AGENT_TOKEN>"
+```
+
+Use your client's secret manager when available and avoid leaving a real token in shell history. Reconnect or reload MCP tools after configuration.
+
+## 4. Confirm the project context
+
+Ask the connected agent to call `jiro_list_projects` with `{}`. Select the intended project from that response, then call `jiro_context` with its explicit `projectId`:
+
+```json
+{"projectId":"<authorized project UUID>"}
+```
+
+Pass that same `projectId` on every project read, task creation, claim, heartbeat, release, and progress report. For MCP progress reports, it belongs alongside the report fields. For REST, it is outside the nested `report` object:
+
+```json
+{
+  "operation": "report",
+  "projectId": "<authorized project UUID>",
+  "report": {
+    "executionId": "<active execution UUID>",
+    "requestId": "<unique request UUID>",
+    "itemId": "<work item UUID>",
+    "kind": "TASK",
+    "expectedStatus": "IN_PROGRESS",
+    "expectedUpdatedAt": "<current item timestamp>",
+    "nextStatus": null,
+    "comment": "Implementation update and actual verification results."
+  }
+}
+```
+
+Project context is per request, not a global switch. Multi-project credentials require an explicit context. Existing single-project credentials can continue using their implicit project default. Access is checked against both the credential's selected projects and the authorizing user's current permissions on every operation; removal of access takes effect on the next request.
+
+On an older Jiro installation without `jiro_list_projects`, use its existing single-project `jiro_context` flow. Multi-project credentials require the server's multi-project migration. A client should stop and report an authorization or context error rather than guessing a project or trying other write endpoints.
+
+## 5. Execute work
+
+Ask the agent:
+
+> Implement JIRO-1001 using the Jiro Execution Skill in the authorized project.
+
+Follow the full [execution skill](skills/jiro-execution/SKILL.md), including existing-work detection, human confirmation for new tasks, execution leases, Git conventions, testing, and review evidence.
 
 ```mermaid
 flowchart TD
-    A[User assigns Jiro task] --> B[Fetch Jiro context and active skills]
-    B --> C[Read task and acceptance criteria]
-    C --> D{Git repository available?}
-    D -->|Yes| E[Create or resume task branch]
-    D -->|No| F[Mark In Progress]
-    E --> F
-    F --> G[Implement and test]
-    G --> H[Commit and prepare PR when Git applies]
-    H --> I[Report evidence and mark In Review]
-    I --> J{Human review}
-    J -->|Accepted| K[Human marks Done]
-    J -->|Changes requested| L[Return to In Progress with revision notes]
-    L --> M[Revise same task branch and PR]
-    M --> G
+    A[Choose authorized project] --> B[Read context, pinned skills and exact work item]
+    B --> C[Claim execution ownership]
+    C --> D[Prepare or resume task branch]
+    D --> E[Mark In Progress]
+    E --> F[Implement and verify with heartbeats]
+    F --> G[Commit and prepare PR]
+    G --> H[Report evidence and mark In Review]
+    H --> I{Human review}
+    I -->|Accepted| J[Human marks Done]
+    I -->|Changes requested with notes| K[Return to In Progress and claim a fresh execution]
+    K --> F
 ```
 
-## Creating work vs changing existing work
+## Existing agents and project skills
 
-Before creating a Jiro task or subtask, check your current task context and call `jiro_list_work` to see whether the request belongs to existing work.
+Importing this execution skill is separate from connecting an agent credential. Existing credentials and MCP tools continue working. `jiro_get_skill` remains the tool for reading immutable project-pinned skill versions and their supporting files; this repository does not replace that tool or silently update pinned versions.
 
-- **Change or follow-up in the current/existing task context:** do not create a new task and do not ask for task-creation confirmation. Record the requested change as a comment on the related task using `jiro_report_progress` with `nextStatus: null` and a `comment` (include your active `executionId`; if the task is not claimed, claim it first and release the lease if you are only commenting). If the task is `IN_REVIEW`, use the Request Changes rework path in `skills/jiro-execution/SKILL.md`.
-- **Genuinely new task or subtask:** explain its full description and all proposed details (kind, title, parent task if any, assignee, deadline and priority) to the user, ask whether they want it executed immediately, and wait for their explicit confirmation. After confirmation set `confirmedByHuman: true` on `jiro_create_work` (requires Jiro migration `0048_agent_create_work.sql`):
-  - **Create and execute:** `jiro_create_work` → immediately `jiro_claim_work` using the returned `itemId`/`kind` and a fresh `requestId` → `jiro_report_progress` with `nextStatus: "IN_PROGRESS"` → start work.
-  - **Create only:** call `jiro_create_work` and stop. Do not call `jiro_claim_work` or `jiro_report_progress`.
+The agent must call `jiro_context` and read applicable assigned versions with `jiro_get_skill` for each task and review iteration. Server permissions, leases, workflow validation, and human-only Done/Drop remain enforced by Jiro. Updating guidance never expands a credential's access.
 
-Creating work starts it in `OPEN`; it does not execute automatically. Use a unique `requestId` on create and reuse it only for an identical retry. Creating a task via `jiro_create_work` is separate from claiming and moving an existing task through its lease workflow.
+## Maintaining the guide
 
-## Execution leases
-
-Use a distinct Jiro credential for each agent harness. Claim the work with `jiro_claim_work` before coding and keep its returned execution ID. Send `jiro_execution_heartbeat` every 60 seconds; leases last five minutes. Every progress report must carry the execution ID. In Review submission releases the lock, and abandoned work can be released with `jiro_release_work`.
-
-Expired or invalidated ownership can be recovered atomically with a new claim. Each recovery creates a new execution ID and increments the attempt. Agents stop editing and publishing when ownership is lost. The harness must arrange heartbeat scheduling to cover long-running tools. This workflow requires migration `0042_agent_execution_leases.sql`.
-
-## Git conventions
-
-| Item | Example |
-| --- | --- |
-| Jiro task | JIRO-1001 |
-| Branch | `JIRO-1001-implement-login-page` |
-| Commit | `JIRO-1001 Implement login page` |
-| PR title | `JIRO-1001 - Implement Login Page` |
-| PR base | `development-master` |
-| Jiro link | `https://<your-jiro-host>/browse/JIRO-1001` |
-
-Each PR links to its Jiro task and includes actual verification results, screenshots where appropriate, and review notes. Jiro records the implementation, commit, PR link, and evidence in its activity history.
-
-Jiro supports Open → In Progress → In Review and Request Changes (In Review → In Progress) with mandatory revision notes for authorized human users and agents. For requested changes, keep the same task branch and PR, record reviewer feedback in Jiro, revise and retest, and submit updated evidence for re-review. The Request Changes operation requires Jiro migration 0041 or later. Done and Drop remain human-controlled.
-
-## Repository structure
-
-```text
-jiro-execution-skill/
-├── README.md
-└── skills/
-    └── jiro-execution/
-        └── SKILL.md
-```
+Change installation and connection instructions here and execution rules in [SKILL.md](skills/jiro-execution/SKILL.md). Keep Jiro Web's card limited to a short description and this repository link. Keep examples aligned with the supported server tools; never remove backend enforcement as part of a documentation change.
